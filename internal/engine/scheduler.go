@@ -8,6 +8,7 @@ import (
 
 	"github.com/blesswinsamuel/arkbase/internal/config"
 	"github.com/go-co-op/gocron/v2"
+	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog/log"
 )
 
@@ -83,6 +84,31 @@ func NewScheduler(cfg *config.Config, runner *Runner) (*Scheduler, error) {
 	}
 
 	return sched, nil
+}
+
+// maxScheduleInterval returns the longest gap between consecutive runs of a
+// cron schedule. A schedule is not always evenly spaced (e.g. weekdays), so
+// this is the widest gap an alert can treat as "one interval".
+func maxScheduleInterval(spec string, now time.Time) (time.Duration, error) {
+	schedule, err := cron.ParseStandard(spec)
+	if err != nil {
+		return 0, err
+	}
+
+	var widest time.Duration
+	prev := schedule.Next(now)
+	for range 10 {
+		next := schedule.Next(prev)
+		if next.IsZero() {
+			break
+		}
+		widest = max(widest, next.Sub(prev))
+		prev = next
+	}
+	if widest == 0 {
+		return 0, fmt.Errorf("schedule %q has no upcoming runs", spec)
+	}
+	return widest, nil
 }
 
 func (s *Scheduler) Start() {

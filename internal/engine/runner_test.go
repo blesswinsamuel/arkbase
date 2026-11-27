@@ -137,7 +137,7 @@ func TestDeliverDumpPrunesEvenWhenUploadFails(t *testing.T) {
 	}
 }
 
-func TestInitRunMetricsSeedsLatestRunOutcome(t *testing.T) {
+func TestInitMetricsSeedsGaugesFromHistory(t *testing.T) {
 	ctx := context.Background()
 	store, err := db.Open(t.TempDir())
 	if err != nil {
@@ -147,6 +147,9 @@ func TestInitRunMetricsSeedsLatestRunOutcome(t *testing.T) {
 
 	r := newTestRunner(t, &config.RetentionPolicy{KeepLast: 1}, &fakeTarget{}, &fakeTarget{})
 	r.store = store
+	dbCfg := r.cfg.Databases["db"]
+	dbCfg.Schedule = "0 */12 * * *"
+	r.cfg.Databases["db"] = dbCfg
 
 	recordRun := func(id, status string) {
 		t.Helper()
@@ -159,15 +162,37 @@ func TestInitRunMetricsSeedsLatestRunOutcome(t *testing.T) {
 	}
 
 	recordRun("run-failed", "failed")
-	r.InitRunMetrics(ctx)
+	r.InitMetrics(ctx)
 	if got := gaugeValue(t, MetricLastRunSuccess.WithLabelValues("db")); got != 0 {
 		t.Fatalf("expected last_run_success 0 when the latest run failed, got %v", got)
 	}
 
 	recordRun("run-success", "success")
-	r.InitRunMetrics(ctx)
+	r.InitMetrics(ctx)
 	if got := gaugeValue(t, MetricLastRunSuccess.WithLabelValues("db")); got != 1 {
 		t.Fatalf("expected last_run_success 1 when the latest run succeeded, got %v", got)
+	}
+	if got := gaugeValue(t, MetricBackupExpectedInterval.WithLabelValues("db")); got != 12*60*60 {
+		t.Fatalf("expected a 12h expected interval from the schedule, got %v", got)
+	}
+
+	lastSuccess, err := store.GetLastRunByStatus(ctx, "db", "success")
+	if err != nil {
+		t.Fatalf("load last successful run: %v", err)
+	}
+	if lastSuccess == nil {
+		t.Fatal("expected a successful run in the store")
+	}
+
+	// A later failure must not move the last-success timestamp: that is what
+	// keeps the stalled alert measuring from the last actual success.
+	recordRun("run-failed-again", "failed")
+	r.InitMetrics(ctx)
+	if got := gaugeValue(t, MetricLastRunSuccess.WithLabelValues("db")); got != 0 {
+		t.Fatalf("expected last_run_success 0 after a later failure, got %v", got)
+	}
+	if got, want := gaugeValue(t, MetricLastSuccessTimestamp.WithLabelValues("db")), float64(lastSuccess.StartedAt.Unix()); got != want {
+		t.Fatalf("expected last_successful_backup_timestamp %v, got %v", want, got)
 	}
 }
 

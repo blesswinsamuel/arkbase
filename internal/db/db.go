@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,6 +140,27 @@ func (s *Store) GetRecentRuns(ctx context.Context, limit, offset int, dbFilter s
 	}
 
 	return runs, total, nil
+}
+
+// GetLastRunByStatus returns the most recent run for a database with the given
+// status, or nil when no such run exists.
+func (s *Store) GetLastRunByStatus(ctx context.Context, dbName, status string) (*Run, error) {
+	query := `SELECT id, database_name, engine, status, started_at, completed_at, duration_ms, size_bytes, destinations, error_message FROM backup_runs WHERE database_name = ? AND status = ? ORDER BY started_at DESC LIMIT 1`
+	var r Run
+	var destsStr string
+	var completedAt sql.NullTime
+	err := s.db.QueryRowContext(ctx, query, dbName, status).Scan(&r.ID, &r.DatabaseName, &r.Engine, &r.Status, &r.StartedAt, &completedAt, &r.DurationMs, &r.SizeBytes, &destsStr, &r.ErrorMessage)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if completedAt.Valid {
+		r.CompletedAt = &completedAt.Time
+	}
+	_ = json.Unmarshal([]byte(destsStr), &r.Destinations)
+	return &r, nil
 }
 
 // MarkStaleRunsFailed marks any runs still in 'running' state for the given database as failed.

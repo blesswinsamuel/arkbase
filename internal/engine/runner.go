@@ -65,10 +65,29 @@ func (r *Runner) RecoverStaleRuns(ctx context.Context) {
 	}
 }
 
-// InitRunMetrics seeds the per-database run-outcome gauge from the store so a
-// process restart does not leave it unset until the next scheduled run.
-func (r *Runner) InitRunMetrics(ctx context.Context) {
-	for dbName := range r.cfg.Databases {
+// InitMetrics publishes the gauges that describe configuration and run history
+// at startup. Prometheus state starts empty on every restart, and a missing
+// series silences whatever alert depends on it.
+func (r *Runner) InitMetrics(ctx context.Context) {
+	for dbName, dbCfg := range r.cfg.Databases {
+		if dbCfg.Schedule != "" {
+			interval, err := maxScheduleInterval(dbCfg.Schedule, time.Now())
+			if err != nil {
+				log.Error().Err(err).Str("database", dbName).Str("schedule", dbCfg.Schedule).Msg("failed to derive expected backup interval")
+			} else {
+				MetricBackupExpectedInterval.WithLabelValues(dbName).Set(interval.Seconds())
+			}
+		}
+
+		lastSuccess, err := r.store.GetLastRunByStatus(ctx, dbName, "success")
+		switch {
+		case err != nil:
+			log.Error().Err(err).Str("database", dbName).Msg("failed to load last successful backup run for metrics")
+		case lastSuccess != nil:
+			MetricLastSuccessTimestamp.WithLabelValues(dbName).Set(float64(lastSuccess.StartedAt.Unix()))
+			MetricBackupSizeBytes.WithLabelValues(dbName).Set(float64(lastSuccess.SizeBytes))
+		}
+
 		runs, _, err := r.store.GetRecentRuns(ctx, 1, 0, dbName)
 		if err != nil {
 			log.Error().Err(err).Str("database", dbName).Msg("failed to load latest backup run for metrics")

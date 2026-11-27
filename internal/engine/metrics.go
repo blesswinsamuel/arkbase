@@ -31,6 +31,12 @@ var (
 		Help:      "Whether the most recent backup run succeeded (1) or failed (0)",
 	}, []string{"database"})
 
+	MetricBackupExpectedInterval = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "arkbase",
+		Name:      "backup_expected_interval_seconds",
+		Help:      "Longest gap between consecutive scheduled runs of the database's cron schedule, in seconds",
+	}, []string{"database"})
+
 	MetricBackupSizeBytes = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "arkbase",
 		Name:      "backup_size_bytes",
