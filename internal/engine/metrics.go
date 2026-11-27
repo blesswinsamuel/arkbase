@@ -25,6 +25,12 @@ var (
 		Help:      "Timestamp of the last successful backup in unix seconds",
 	}, []string{"database"})
 
+	MetricLastRunSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "arkbase",
+		Name:      "last_run_success",
+		Help:      "Whether the most recent backup run succeeded (1) or failed (0)",
+	}, []string{"database"})
+
 	MetricBackupSizeBytes = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "arkbase",
 		Name:      "backup_size_bytes",

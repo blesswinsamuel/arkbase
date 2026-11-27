@@ -65,6 +65,26 @@ func (r *Runner) RecoverStaleRuns(ctx context.Context) {
 	}
 }
 
+// InitRunMetrics seeds the per-database run-outcome gauge from the store so a
+// process restart does not leave it unset until the next scheduled run.
+func (r *Runner) InitRunMetrics(ctx context.Context) {
+	for dbName := range r.cfg.Databases {
+		runs, _, err := r.store.GetRecentRuns(ctx, 1, 0, dbName)
+		if err != nil {
+			log.Error().Err(err).Str("database", dbName).Msg("failed to load latest backup run for metrics")
+			continue
+		}
+		if len(runs) == 0 {
+			continue
+		}
+		if runs[0].Status == "success" {
+			MetricLastRunSuccess.WithLabelValues(dbName).Set(1)
+		} else {
+			MetricLastRunSuccess.WithLabelValues(dbName).Set(0)
+		}
+	}
+}
+
 func (r *Runner) IsRunning(dbName string) bool {
 	r.runningMu.Lock()
 	defer r.runningMu.Unlock()
@@ -177,6 +197,7 @@ func (r *Runner) RunBackup(ctx context.Context, dbName string) (*db.Run, error) 
 	MetricBackupCount.WithLabelValues(dbName, "success").Inc()
 	MetricBackupDuration.WithLabelValues(dbName).Observe(duration.Seconds())
 	MetricLastSuccessTimestamp.WithLabelValues(dbName).Set(float64(time.Now().Unix()))
+	MetricLastRunSuccess.WithLabelValues(dbName).Set(1)
 	MetricBackupSizeBytes.WithLabelValues(dbName).Set(float64(rawSize))
 
 	notify.DispatchNotifications(ctx, r.cfg.Notifications, notify.EventPayload{
@@ -313,6 +334,7 @@ func (r *Runner) recordFailure(ctx context.Context, runID, dbName, engine string
 	}
 
 	MetricBackupCount.WithLabelValues(dbName, "failure").Inc()
+	MetricLastRunSuccess.WithLabelValues(dbName).Set(0)
 
 	notify.DispatchNotifications(ctx, r.cfg.Notifications, notify.EventPayload{
 		Event:        "failure",

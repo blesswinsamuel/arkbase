@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"github.com/blesswinsamuel/arkbase/internal/config"
+	"github.com/blesswinsamuel/arkbase/internal/db"
 	"github.com/blesswinsamuel/arkbase/internal/engine/storage"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 )
 
 type fakeTarget struct {
@@ -132,4 +135,47 @@ func TestDeliverDumpPrunesEvenWhenUploadFails(t *testing.T) {
 	if len(s3.deleted) != 1 || s3.deleted[0] != "backups/db/db-older.s3.sql.gz.enc" {
 		t.Fatalf("expected the failed destination to still be pruned, got %v", s3.deleted)
 	}
+}
+
+func TestInitRunMetricsSeedsLatestRunOutcome(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	r := newTestRunner(t, &config.RetentionPolicy{KeepLast: 1}, &fakeTarget{}, &fakeTarget{})
+	r.store = store
+
+	recordRun := func(id, status string) {
+		t.Helper()
+		if err := store.RecordStart(ctx, id, "db", "postgres"); err != nil {
+			t.Fatalf("record start %s: %v", id, err)
+		}
+		if err := store.RecordFinish(ctx, id, status, 0, time.Second, nil, "", ""); err != nil {
+			t.Fatalf("record finish %s: %v", id, err)
+		}
+	}
+
+	recordRun("run-failed", "failed")
+	r.InitRunMetrics(ctx)
+	if got := gaugeValue(t, MetricLastRunSuccess.WithLabelValues("db")); got != 0 {
+		t.Fatalf("expected last_run_success 0 when the latest run failed, got %v", got)
+	}
+
+	recordRun("run-success", "success")
+	r.InitRunMetrics(ctx)
+	if got := gaugeValue(t, MetricLastRunSuccess.WithLabelValues("db")); got != 1 {
+		t.Fatalf("expected last_run_success 1 when the latest run succeeded, got %v", got)
+	}
+}
+
+func gaugeValue(t *testing.T, g prometheus.Gauge) float64 {
+	t.Helper()
+	var m dto.Metric
+	if err := g.Write(&m); err != nil {
+		t.Fatalf("read gauge: %v", err)
+	}
+	return m.GetGauge().GetValue()
 }

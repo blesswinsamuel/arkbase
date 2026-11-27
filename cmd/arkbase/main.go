@@ -113,6 +113,9 @@ func runDaemon(configPath string) error {
 	// Recover runs orphaned by a previous process (restart mid-backup or a
 	// failed status update) so the history does not show them as still running.
 	runner.RecoverStaleRuns(context.Background())
+	// Then seed the run-outcome metric from that history: counters and gauges
+	// start empty on every restart, and an unset gauge silences the alert.
+	runner.InitRunMetrics(context.Background())
 
 	scheduler, err := engine.NewScheduler(cfg, runner)
 	if err != nil {
