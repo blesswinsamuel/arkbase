@@ -13,6 +13,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 18081,
+    allowedHosts: ['.mac-studio.dev.bless.win'],
     proxy: {
       '/api': 'http://localhost:18082',
       '/docs': 'http://localhost:18082',
