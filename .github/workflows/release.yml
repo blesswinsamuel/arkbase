@@ -29,10 +29,12 @@ jobs:
           bun-version: latest
 
       - name: Install Frontend Dependencies
-        run: bun --cwd frontend install --frozen-lockfile
+        working-directory: frontend
+        run: bun install --frozen-lockfile
 
       - name: Build Frontend
-        run: bun --cwd frontend run build
+        working-directory: frontend
+        run: bun run build
 
       - name: Install PostgreSQL Client
         run: sudo apt-get update -y && sudo apt-get install -y postgresql-client

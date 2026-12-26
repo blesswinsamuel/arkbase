@@ -27,13 +27,16 @@ jobs:
           bun-version: latest
 
       - name: Install Frontend Dependencies
-        run: bun --cwd frontend install --frozen-lockfile
+        working-directory: frontend
+        run: bun install --frozen-lockfile
 
       - name: Build Frontend
-        run: bun --cwd frontend run build
+        working-directory: frontend
+        run: bun run build
 
       - name: Lint Frontend
-        run: bun --cwd frontend run lint
+        working-directory: frontend
+        run: bun run lint
 
       - name: Run Unit Tests
         run: go test -v -race ./internal/...
