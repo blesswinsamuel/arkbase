@@ -1,14 +1,14 @@
 # ==========================================
 # Stage 1: Build React Frontend (shadcn/ui + Tailwind v4)
 # ==========================================
-FROM node:24-alpine AS frontend-builder
+FROM oven/bun:1-alpine AS frontend-builder
 WORKDIR /app/frontend
 
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+COPY frontend/package.json frontend/bun.lock ./
+RUN bun install --frozen-lockfile
 
 COPY frontend/ ./
-RUN pnpm build
+RUN bun run build
 
 # ==========================================
 # Stage 2: Build Golang Binary (Static)

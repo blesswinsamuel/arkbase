@@ -27,15 +27,15 @@
 ### 3. Adding and Updating Components via CLI
 - When adding a component:
   ```bash
-  pnpm --prefix frontend dlx shadcn add <component-name>
+  bunx --cwd frontend shadcn add <component-name>
   ```
 - When updating or resetting components to upstream versions:
   ```bash
-  pnpm --prefix frontend dlx shadcn add -y --overwrite <component-name>
+  bunx --cwd frontend shadcn add -y --overwrite <component-name>
   ```
 - Check component differences against the registry:
   ```bash
-  pnpm --prefix frontend dlx shadcn diff
+  bunx --cwd frontend shadcn diff
   ```
 
 ### 4. Configuration & Path Aliases
@@ -45,5 +45,6 @@
 ## Code Quality & Git
 - Fix root causes, not symptoms.
 - Follow existing project conventions across Go and React / TypeScript.
-- Always run `pnpm run build && pnpm run lint` in `frontend` before completing tasks.
+- Use `bun` everywhere for frontend tooling (install, build, lint, shadcn CLI, typegen).
+- Always run `bun --cwd frontend run build && bun --cwd frontend run lint` before completing tasks.
 - Use conventional commits (`feat:`, `fix:`, `chore:`, `refactor:`, `docs:`, `test:`).

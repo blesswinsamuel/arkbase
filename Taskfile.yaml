@@ -53,4 +53,4 @@ tasks:
     dir: "{{.ROOT_DIR}}"
     cmds:
       - go run ./cmd/arkbase export-openapi --out openapi.json
-      - pnpm dlx openapi-typescript openapi.json -o ./frontend/src/api/schema.d.ts
+      - bunx openapi-typescript openapi.json -o ./frontend/src/api/schema.d.ts

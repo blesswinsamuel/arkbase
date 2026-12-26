@@ -21,23 +21,19 @@ jobs:
           go-version: '1.26'
           cache: true
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: 11
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          bun-version: latest
 
       - name: Install Frontend Dependencies
-        run: pnpm --dir frontend install --frozen-lockfile
+        run: bun --cwd frontend install --frozen-lockfile
 
       - name: Build Frontend
-        run: pnpm --dir frontend build
+        run: bun --cwd frontend run build
+
+      - name: Lint Frontend
+        run: bun --cwd frontend run lint
 
       - name: Run Unit Tests
         run: go test -v -race ./internal/...
