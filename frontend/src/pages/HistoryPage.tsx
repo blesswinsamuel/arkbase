@@ -1,196 +1,248 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { client, type HistoryRun } from '@/api/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Clock, RefreshCw, Terminal } from 'lucide-react';
+import type { HistoryRun } from '@/api/client';
+import { useDatabases, useHistory } from '@/api/queries';
+import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Terminal, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { formatBytes, formatDate, formatTimeAgo } from '@/lib/formatters';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { StatusBadge } from '@/components/shared/StatusBadge';
+import { LogViewerDialog } from '@/components/shared/LogViewerDialog';
+import { Pagination } from '@/components/shared/Pagination';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { formatBytes, formatDate, formatDuration, formatTimeAgo } from '@/lib/formatters';
+
+const PAGE_SIZE = 20;
 
 export function HistoryPage() {
   const [selectedRun, setSelectedRun] = useState<HistoryRun | null>(null);
+  const [dbFilter, setDbFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
-  const pageSize = 20;
 
-  const { data, isLoading: loadingHistory } = useQuery({
-    queryKey: ['history', page, pageSize],
-    queryFn: async () => {
-      const res = await client.GET('/api/v1/history', { 
-        params: { query: { limit: pageSize, offset: (page - 1) * pageSize } } 
-      });
-      return {
-        runs: res.data?.runs || [],
-        total: res.data?.total || 0,
-      };
-    },
+  const { data: databases = [] } = useDatabases();
+  const { data, isLoading, isFetching, refetch } = useHistory({
+    database: dbFilter === 'all' ? undefined : dbFilter,
+    status: statusFilter === 'all' ? undefined : statusFilter,
+    page,
+    limit: PAGE_SIZE,
   });
 
   const runs = data?.runs || [];
   const total = data?.total || 0;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-  // Query logs on demand when a run is selected
-  const { data: logsData, isLoading: loadingLogs } = useQuery({
-    queryKey: ['run-logs', selectedRun?.id],
-    queryFn: async () => {
-      if (!selectedRun?.id) return null;
-      const res = await client.GET('/api/v1/history/{id}/logs', {
-        params: { path: { id: selectedRun.id } },
-      });
-      return res.data?.logs || '';
-    },
-    enabled: !!selectedRun?.id,
-  });
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        title="Backup History"
+        description="Global execution log across all configured databases."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="gap-1.5"
+          >
+            <RefreshCw className={`size-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
+        }
+      />
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          value={dbFilter}
+          onValueChange={(val) => {
+            if (val) {
+              setDbFilter(val);
+              setPage(1);
+            }
+          }}
+        >
+          <SelectTrigger className="w-[170px] h-8 text-xs">
+            <SelectValue placeholder="All databases" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All databases</SelectItem>
+            {databases.map((db) => (
+              <SelectItem key={db.name} value={db.name}>
+                {db.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={statusFilter}
+          onValueChange={(val) => {
+            if (val) {
+              setStatusFilter(val);
+              setPage(1);
+            }
+          }}
+        >
+          <SelectTrigger className="w-[140px] h-8 text-xs">
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="success">Success</SelectItem>
+            <SelectItem value="failed">Failed</SelectItem>
+            <SelectItem value="running">Running</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {(dbFilter !== 'all' || statusFilter !== 'all') && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={() => {
+              setDbFilter('all');
+              setStatusFilter('all');
+              setPage(1);
+            }}
+          >
+            Reset
+          </Button>
+        )}
+      </div>
+
       <Card>
-        <CardHeader>
-          <CardTitle>Global Execution History</CardTitle>
-          <CardDescription>
-            Historical backup runs across all databases, execution times, sizes, and raw output logs.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingHistory ? (
-            <div className="py-8 text-center text-muted-foreground">Loading history...</div>
+        <CardContent className="pt-4">
+          {isLoading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-11 w-full" />
+              ))}
+            </div>
           ) : runs.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">No backup runs recorded yet.</div>
+            <EmptyState
+              icon={Clock}
+              title="No matching backup runs"
+              description="Try clearing your filters or run a backup to see execution history."
+            />
           ) : (
             <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Database</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Output Size</TableHead>
-                    <TableHead>Destinations</TableHead>
-                    <TableHead className="text-right">Logs</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {runs.map((run: HistoryRun) => (
-                    <TableRow key={run.id}>
-                      <TableCell>
-                        {run.status === 'success' ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20">Success</Badge>
-                        ) : run.status === 'running' ? (
-                          <Badge variant="secondary" className="animate-pulse">Running</Badge>
-                        ) : (
-                          <Badge variant="destructive">Failed</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Link 
-                          to={`/databases/${run.database_name}`}
-                          className="font-semibold text-primary hover:underline"
-                        >
-                          {run.database_name}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <div>{formatDate(run.started_at)}</div>
-                        <div className="text-muted-foreground text-[11px]">{formatTimeAgo(run.started_at)}</div>
-                      </TableCell>
-                      <TableCell className="text-xs font-mono">{run.duration_ms} ms</TableCell>
-                      <TableCell className="text-xs font-mono">{formatBytes(run.size_bytes)}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {run.destinations?.map((dst: string) => (
-                            <Badge key={dst} variant="outline" className="text-[10px]">
-                              {dst}
-                            </Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSelectedRun(run)}
-                          className="h-8 px-2"
-                        >
-                          <Terminal className="h-4 w-4 mr-1 text-muted-foreground" />
-                          <span className="text-xs">Logs</span>
-                        </Button>
-                      </TableCell>
+              {/* Desktop Table */}
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Database</TableHead>
+                      <TableHead>Started</TableHead>
+                      <TableHead>Duration</TableHead>
+                      <TableHead>Size</TableHead>
+                      <TableHead>Destinations</TableHead>
+                      <TableHead className="text-right">Logs</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {runs.map((run) => (
+                      <TableRow key={run.id}>
+                        <TableCell>
+                          <StatusBadge status={run.status} />
+                        </TableCell>
+                        <TableCell>
+                          <Link
+                            to={`/databases/${run.database_name}`}
+                            className="font-medium text-foreground hover:text-primary hover:underline"
+                          >
+                            {run.database_name}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{formatDate(run.started_at)}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {formatTimeAgo(run.started_at)}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {formatDuration(run.duration_ms)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {formatBytes(run.size_bytes)}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {run.destinations?.map((dst) => (
+                              <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
+                                {dst}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedRun(run)}
+                            className="h-8 gap-1.5"
+                          >
+                            <Terminal className="size-3.5 text-muted-foreground" />
+                            <span>Logs</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
 
-              {/* Pagination Bar */}
-              {total > 0 && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border mt-4 text-xs text-muted-foreground">
-                  <div>
-                    Showing <span className="font-medium text-foreground">{(page - 1) * pageSize + 1}</span> to{' '}
-                    <span className="font-medium text-foreground">{Math.min(page * pageSize, total)}</span> of{' '}
-                    <span className="font-medium text-foreground">{total}</span> runs
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="mr-2">
-                      Page {page} of {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page <= 1}
-                      className="h-8 px-2.5 gap-1"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Previous</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={page >= totalPages}
-                      className="h-8 px-2.5 gap-1"
-                    >
-                      <span>Next</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )}
+              {/* Mobile Cards */}
+              <div className="space-y-2.5 md:hidden">
+                {runs.map((run) => (
+                  <button
+                    key={run.id}
+                    type="button"
+                    onClick={() => setSelectedRun(run)}
+                    className="w-full rounded-md border bg-card p-3 text-left space-y-2 transition-colors hover:bg-muted/40 active:bg-muted/60"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-sm text-foreground truncate">
+                        {run.database_name}
+                      </span>
+                      <StatusBadge status={run.status} />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>{formatDate(run.started_at)}</span>
+                      <span className="font-mono tabular-nums text-foreground">
+                        {formatBytes(run.size_bytes)} · {formatDuration(run.duration_ms)}
+                      </span>
+                    </div>
+                    {run.destinations && run.destinations.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {run.destinations.map((dst) => (
+                          <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
+                            {dst}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <Pagination
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={total}
+                onPageChange={setPage}
+                label="runs"
+              />
             </>
           )}
         </CardContent>
       </Card>
 
-      {/* Log Viewer Dialog */}
-      <Dialog open={!!selectedRun} onOpenChange={(open: boolean) => !open && setSelectedRun(null)}>
-        <DialogContent className="max-w-5xl sm:max-w-5xl w-[calc(100%-2rem)] max-h-[85vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Terminal className="h-5 w-5 text-primary" />
-              <span>Execution Logs: {selectedRun?.database_name}</span>
-            </DialogTitle>
-            <DialogDescription>
-              Run ID: <span className="font-mono">{selectedRun?.id}</span> • Started: {selectedRun?.started_at ? formatDate(selectedRun.started_at) : ''}
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="flex-1 max-h-[60vh] bg-zinc-950 p-4 rounded-md font-mono text-xs whitespace-pre-wrap leading-relaxed border border-zinc-800 min-h-[200px]">
-            {loadingLogs ? (
-              <div className="flex items-center justify-center py-12 text-zinc-400 gap-2">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading execution logs...</span>
-              </div>
-            ) : (
-              <div className="text-zinc-100 font-mono text-xs whitespace-pre-wrap leading-relaxed">
-                {logsData || 'No log output captured.'}
-              </div>
-            )}
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+      <LogViewerDialog run={selectedRun} onClose={() => setSelectedRun(null)} />
     </div>
   );
 }

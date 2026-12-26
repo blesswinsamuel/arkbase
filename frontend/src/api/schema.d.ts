@@ -49,7 +49,8 @@ export interface paths {
         get: operations["list-database-backups"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a backup file from a storage destination */
+        delete: operations["delete-database-backup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -72,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/databases/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test connectivity to a configured database */
+        post: operations["test-database-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/destinations": {
         parameters: {
             query?: never;
@@ -83,6 +101,23 @@ export interface paths {
         get: operations["list-destinations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/destinations/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify reachability of a storage destination */
+        post: operations["test-destination"];
         delete?: never;
         options?: never;
         head?: never;
@@ -134,6 +169,40 @@ export interface paths {
         get: operations["get-run-logs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured notification channels (redacted) */
+        get: operations["list-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to a configured channel */
+        post: operations["test-notification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -207,6 +276,16 @@ export interface components {
             /** @example 0 *\/6 * * * */
             schedule: string;
         };
+        DeleteBackupOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/DeleteBackupOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @example Backup deleted */
+            message: string;
+        };
         DestinationInfo: {
             /** @example company-backups */
             bucket?: string;
@@ -218,6 +297,8 @@ export interface components {
             name: string;
             /** @example backups/{{ .Database }}.enc */
             path: string;
+            /** @example us-east-1 */
+            region?: string;
             retention?: components["schemas"]["RetentionPolicy"];
             /** @example s3 */
             type: string;
@@ -288,6 +369,18 @@ export interface components {
              */
             readonly $schema?: string;
             backups: components["schemas"]["StorageBackupItem"][] | null;
+        };
+        NotificationInfo: {
+            /** @example devops_discord */
+            name: string;
+            /**
+             * @example [
+             *       "failure"
+             *     ]
+             */
+            on_events: string[] | null;
+            /** @example discord */
+            type: string;
         };
         RestoreBackupInputBody: {
             /**
@@ -386,6 +479,12 @@ export interface components {
              */
             destination_count: number;
             /**
+             * Format: int64
+             * @description Total configured notification channels
+             * @example 1
+             */
+            notification_count: number;
+            /**
              * @description Overall system health
              * @example healthy
              */
@@ -434,6 +533,23 @@ export interface components {
             /** Format: int64 */
             total_size_bytes: number;
         };
+        TestResultOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/TestResultOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @example 42
+             */
+            latency_ms: number;
+            /** @example Connection successful */
+            message: string;
+            /** @example true */
+            ok: boolean;
+        };
         TriggerBackupOutputBody: {
             /**
              * Format: uri
@@ -443,7 +559,6 @@ export interface components {
             readonly $schema?: string;
             /** @example Backup triggered */
             message: string;
-            run_id?: string;
         };
     };
     responses: never;
@@ -488,7 +603,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Name of the database to backup */
+                /** @description Name of the database */
                 id: string;
             };
             cookie?: never;
@@ -550,6 +665,43 @@ export interface operations {
             };
         };
     };
+    "delete-database-backup": {
+        parameters: {
+            query: {
+                /** @description Name of storage destination */
+                destination: string;
+                /** @description Path of backup file in destination */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Name of the database */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteBackupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "restore-database-backup": {
         parameters: {
             query?: never;
@@ -573,6 +725,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoreBackupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-database-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the database */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResultOutputBody"];
                 };
             };
             /** @description Error */
@@ -615,6 +799,38 @@ export interface operations {
             };
         };
     };
+    "test-destination": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the storage destination */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResultOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-history": {
         parameters: {
             query?: {
@@ -624,6 +840,8 @@ export interface operations {
                 offset?: number;
                 /** @description Filter by database name */
                 database?: string;
+                /** @description Filter by run status (success, failed, running) */
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -702,6 +920,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunLogsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationInfo"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the notification channel */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResultOutputBody"];
                 };
             };
             /** @description Error */

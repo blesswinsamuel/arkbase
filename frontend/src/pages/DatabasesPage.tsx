@@ -1,220 +1,374 @@
 import { Link } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { client, type DatabaseInfo } from '@/api/client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from 'sonner';
+import {
+  Activity,
+  ChevronRight,
+  Clock,
+  Database,
+  HardDrive,
+  Loader2,
+  Play,
+  PlugZap,
+} from 'lucide-react';
+import type { DatabaseInfo } from '@/api/client';
+import {
+  useDatabases,
+  useDestinations,
+  useStats,
+  useTestDatabase,
+  useTriggerBackup,
+} from '@/api/queries';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { 
-  Database, 
-  HardDrive, 
-  Clock, 
-  CheckCircle2, 
-  XCircle, 
-  Play, 
-  RefreshCw,
-  ChevronRight
-} from 'lucide-react';
-import { formatBytes, formatDate } from '@/lib/formatters';
+import { Skeleton } from '@/components/ui/skeleton';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { StatusBadge } from '@/components/shared/StatusBadge';
+import { EmptyState } from '@/components/shared/EmptyState';
+import {
+  formatBytes,
+  formatCron,
+  formatDuration,
+  formatTimeAgo,
+  formatTimeUntil,
+} from '@/lib/formatters';
 
 export function DatabasesPage() {
-  const qc = useQueryClient();
+  const { data: stats } = useStats();
+  const { data: databases = [], isLoading } = useDatabases();
+  const { data: destinations = [] } = useDestinations();
+  const triggerBackup = useTriggerBackup();
+  const testDB = useTestDatabase();
 
-  const { data: stats } = useQuery({
-    queryKey: ['stats'],
-    queryFn: async () => {
-      const res = await client.GET('/api/v1/stats');
-      return res.data;
-    },
-  });
+  const healthyCount = databases.filter((d) => d.last_run?.status === 'success').length;
+  const failedCount = databases.filter((d) => d.last_run?.status === 'failed').length;
+  const runningCount = databases.filter((d) => d.is_running).length;
+  const successRate = stats?.total_backups
+    ? Math.round((stats.successful_count / stats.total_backups) * 100)
+    : null;
 
-  const { data: databases, isLoading: loadingDBs } = useQuery({
-    queryKey: ['databases'],
-    queryFn: async () => {
-      const res = await client.GET('/api/v1/databases');
-      return res.data || [];
-    },
-  });
+  const handleBackup = async (name: string) => {
+    try {
+      await triggerBackup.mutateAsync(name);
+      toast.success(`Backup started for ${name}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to start backup for ${name}`);
+    }
+  };
 
-  const { data: destinations } = useQuery({
-    queryKey: ['destinations'],
-    queryFn: async () => {
-      const res = await client.GET('/api/v1/destinations');
-      return res.data || [];
-    },
-  });
+  const handleTest = async (name: string) => {
+    try {
+      const res = await testDB.mutateAsync(name);
+      if (res?.ok) {
+        toast.success(`${name} reachable (${res.latency_ms}ms)`);
+      } else {
+        toast.error(`${name}: ${res?.message || 'Connection failed'}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to test ${name}`);
+    }
+  };
 
-  const triggerBackup = useMutation({
-    mutationFn: async (dbName: string) => {
-      await client.POST('/api/v1/databases/{id}/backup', { params: { path: { id: dbName } } });
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['databases'] });
-      qc.invalidateQueries({ queryKey: ['history'] });
-      qc.invalidateQueries({ queryKey: ['stats'] });
-    },
-  });
-
-  const successRate = stats?.total_backups 
-    ? Math.round((stats.successful_count / stats.total_backups) * 100) 
-    : 100;
+  const targetLabel = (db: DatabaseInfo) => {
+    if (db.host) return `${db.host}:${db.port}/${db.database}`;
+    return db.database || 'configured via URI';
+  };
 
   return (
-    <div className="space-y-8">
-      {/* Metric Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Configured Databases</CardTitle>
-            <Database className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{databases?.length || 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">PostgreSQL targets</p>
-          </CardContent>
-        </Card>
+    <div className="space-y-6">
+      <PageHeader
+        title="Databases"
+        description="Declarative backup targets managed by config.yaml."
+      />
 
+      {/* Operational Summary */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Total Backups</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Databases</CardTitle>
+            <Database className="size-3.5 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats?.total_backups || 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">{successRate}% success rate</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Storage Volume</CardTitle>
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{formatBytes(stats?.total_size_bytes)}</div>
-            <p className="text-xs text-muted-foreground mt-1">{destinations?.length || 0} storage targets</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Last Backup</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-sm font-semibold truncate mt-1">
-              {stats?.last_backup_at ? formatDate(stats.last_backup_at) : 'No backups yet'}
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {databases.length}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">Automatic cron active</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {runningCount > 0
+                ? `${runningCount} backing up now`
+                : failedCount > 0
+                ? `${failedCount} last run failed`
+                : `${healthyCount} healthy`}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Success Rate</CardTitle>
+            <Activity className="size-3.5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {successRate !== null ? `${successRate}%` : '—'}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              {stats?.total_backups ?? 0} recorded runs
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Destinations</CardTitle>
+            <HardDrive className="size-3.5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+              {destinations.length}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {destinations.filter((d) => d.encrypted).length} encrypted
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+            <CardTitle className="text-xs font-medium text-muted-foreground">Last Run</CardTitle>
+            <Clock className="size-3.5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tracking-tight tabular-nums truncate">
+              {stats?.last_backup_at ? formatTimeAgo(stats.last_backup_at) : 'Never'}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              {stats?.failed_count ? `${stats.failed_count} failed total` : 'No failures recorded'}
+            </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Databases Table */}
+      {/* Databases List */}
       <Card>
-        <CardHeader>
-          <CardTitle>Configured Databases</CardTitle>
-          <CardDescription>
-            Databases defined in <code>config.yaml</code>. Click on any database to view backup history, inspect storage backups, or restore.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingDBs ? (
-            <div className="py-8 text-center text-muted-foreground">Loading databases...</div>
+        <CardContent className="pt-4">
+          {isLoading ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
+            </div>
+          ) : databases.length === 0 ? (
+            <EmptyState
+              icon={Database}
+              title="No databases configured"
+              description="Add a database entry under databases: in your config.yaml and restart arkbase."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Database</TableHead>
-                  <TableHead>Engine</TableHead>
-                  <TableHead>Host / Target</TableHead>
-                  <TableHead>Schedule</TableHead>
-                  <TableHead>Destinations</TableHead>
-                  <TableHead>Last Run</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {databases?.map((db: DatabaseInfo) => (
-                  <TableRow key={db.name} className="group">
-                    <TableCell>
-                      <Link 
-                        to={`/databases/${db.name}`}
-                        className="font-semibold text-primary hover:underline flex items-center gap-1.5"
-                      >
-                        <span>{db.name}</span>
-                        <ChevronRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="capitalize">
-                        {db.engine}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {db.host}:{db.port} ({db.database})
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 text-xs font-mono">
-                        <span>{db.schedule || 'Manual'}</span>
-                      </div>
-                      {db.next_run_at && (
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
-                          Next: {formatDate(db.next_run_at)}
+            <>
+              {/* Desktop Table */}
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Database</TableHead>
+                      <TableHead>Schedule</TableHead>
+                      <TableHead>Destinations</TableHead>
+                      <TableHead>Last Run</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {databases.map((db) => (
+                      <TableRow key={db.name} className="group">
+                        <TableCell>
+                          <Link
+                            to={`/databases/${db.name}`}
+                            className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors"
+                          >
+                            <span>{db.name}</span>
+                            <ChevronRight className="size-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </Link>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
+                            <span className="capitalize">{db.engine}</span>
+                            <span>·</span>
+                            <span className="truncate max-w-[220px]">{targetLabel(db)}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div className="font-medium text-foreground">
+                            {formatCron(db.schedule)}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                            {db.next_run_at ? `Next ${formatTimeUntil(db.next_run_at)}` : db.schedule || 'Manual'}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {db.destinations?.map((dst) => (
+                              <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
+                                {dst}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {db.last_run ? (
+                            <div className="space-y-1">
+                              <StatusBadge status={db.is_running ? 'running' : db.last_run.status} />
+                              <div className="text-[11px] text-muted-foreground tabular-nums">
+                                {formatTimeAgo(db.last_run.started_at)} ·{' '}
+                                <span className="font-mono">
+                                  {formatBytes(db.last_run.size_bytes)} · {formatDuration(db.last_run.duration_ms)}
+                                </span>
+                              </div>
+                            </div>
+                          ) : db.is_running ? (
+                            <StatusBadge status="running" />
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Never</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-foreground"
+                              title="Test connection"
+                              aria-label={`Test connection to ${db.name}`}
+                              disabled={testDB.isPending && testDB.variables === db.name}
+                              onClick={() => handleTest(db.name)}
+                            >
+                              {testDB.isPending && testDB.variables === db.name ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <PlugZap className="size-3.5" />
+                              )}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={db.is_running || (triggerBackup.isPending && triggerBackup.variables === db.name)}
+                              onClick={() => handleBackup(db.name)}
+                              className="gap-1.5"
+                            >
+                              {db.is_running ? (
+                                <>
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                  <span>Running</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="size-3.5" />
+                                  <span>Backup</span>
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="space-y-3 md:hidden">
+                {databases.map((db) => (
+                  <div key={db.name} className="rounded-lg border bg-card p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link to={`/databases/${db.name}`} className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 font-semibold text-sm text-foreground">
+                          <span className="truncate">{db.name}</span>
+                          <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
                         </div>
+                        <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                          {targetLabel(db)}
+                        </div>
+                      </Link>
+                      {db.is_running ? (
+                        <StatusBadge status="running" />
+                      ) : db.last_run ? (
+                        <StatusBadge status={db.last_run.status} />
+                      ) : (
+                        <Badge variant="outline" className="text-[10px]">
+                          Never
+                        </Badge>
                       )}
-                    </TableCell>
-                    <TableCell>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">Schedule</div>
+                        <div className="font-medium">{formatCron(db.schedule)}</div>
+                        {db.next_run_at && (
+                          <div className="text-[11px] text-muted-foreground font-mono">
+                            Next {formatTimeUntil(db.next_run_at)}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">Last Run</div>
+                        <div className="font-medium tabular-nums">
+                          {db.last_run ? formatTimeAgo(db.last_run.started_at) : '—'}
+                        </div>
+                        {db.last_run && (
+                          <div className="text-[11px] text-muted-foreground font-mono tabular-nums">
+                            {formatBytes(db.last_run.size_bytes)} · {formatDuration(db.last_run.duration_ms)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {db.destinations && db.destinations.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {db.destinations?.map((dst: string) => (
-                          <Badge key={dst} variant="secondary" className="text-[11px]">
+                        {db.destinations.map((dst) => (
+                          <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
                             {dst}
                           </Badge>
                         ))}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      {db.last_run ? (
-                        <div className="flex items-center gap-2">
-                          {db.last_run.status === 'success' ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                          ) : (
-                            <XCircle className="h-4 w-4 text-red-500 shrink-0" />
-                          )}
-                          <div className="text-xs">
-                            <div>{formatDate(db.last_run.started_at)}</div>
-                            <div className="text-muted-foreground">{formatBytes(db.last_run.size_bytes)} • {db.last_run.duration_ms}ms</div>
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Never</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
+                    )}
+
+                    <div className="flex items-center gap-2 pt-2 border-t">
                       <Button
                         size="sm"
-                        variant="outline"
-                        disabled={db.is_running || triggerBackup.isPending}
-                        onClick={() => triggerBackup.mutate(db.name)}
-                        className="gap-1.5"
+                        className="flex-1 gap-1.5"
+                        disabled={db.is_running || (triggerBackup.isPending && triggerBackup.variables === db.name)}
+                        onClick={() => handleBackup(db.name)}
                       >
                         {db.is_running ? (
                           <>
-                            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="size-3.5 animate-spin" />
                             <span>Running</span>
                           </>
                         ) : (
                           <>
-                            <Play className="h-3.5 w-3.5" />
+                            <Play className="size-3.5" />
                             <span>Backup Now</span>
                           </>
                         )}
                       </Button>
-                    </TableCell>
-                  </TableRow>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={testDB.isPending && testDB.variables === db.name}
+                        onClick={() => handleTest(db.name)}
+                        className="gap-1.5"
+                      >
+                        {testDB.isPending && testDB.variables === db.name ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <PlugZap className="size-3.5" />
+                        )}
+                        <span>Test</span>
+                      </Button>
+                    </div>
+                  </div>
                 ))}
-              </TableBody>
-            </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
