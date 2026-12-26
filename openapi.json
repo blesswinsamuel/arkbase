@@ -82,6 +82,30 @@
         ],
         "type": "object"
       },
+      "DeleteBackupOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/DeleteBackupOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "Backup deleted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
       "DestinationInfo": {
         "additionalProperties": false,
         "properties": {
@@ -112,6 +136,12 @@
           "path": {
             "examples": [
               "backups/{{ .Database }}.enc"
+            ],
+            "type": "string"
+          },
+          "region": {
+            "examples": [
+              "us-east-1"
             ],
             "type": "string"
           },
@@ -270,6 +300,43 @@
         },
         "required": [
           "backups"
+        ],
+        "type": "object"
+      },
+      "NotificationInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "examples": [
+              "devops_discord"
+            ],
+            "type": "string"
+          },
+          "on_events": {
+            "examples": [
+              [
+                "failure"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": {
+            "examples": [
+              "discord"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "on_events"
         ],
         "type": "object"
       },
@@ -500,6 +567,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "notification_count": {
+            "description": "Total configured notification channels",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "status": {
             "description": "Overall system health",
             "examples": [
@@ -528,7 +603,8 @@
           "version",
           "uptime_seconds",
           "database_count",
-          "destination_count"
+          "destination_count",
+          "notification_count"
         ],
         "type": "object"
       },
@@ -620,6 +696,45 @@
         ],
         "type": "object"
       },
+      "TestResultOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/TestResultOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "latency_ms": {
+            "examples": [
+              42
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "examples": [
+              "Connection successful"
+            ],
+            "type": "string"
+          },
+          "ok": {
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message",
+          "latency_ms"
+        ],
+        "type": "object"
+      },
       "TriggerBackupOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -636,9 +751,6 @@
             "examples": [
               "Backup triggered"
             ],
-            "type": "string"
-          },
-          "run_id": {
             "type": "string"
           }
         },
@@ -697,12 +809,12 @@
         "operationId": "trigger-database-backup",
         "parameters": [
           {
-            "description": "Name of the database to backup",
+            "description": "Name of the database",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "description": "Name of the database to backup",
+              "description": "Name of the database",
               "type": "string"
             }
           }
@@ -736,6 +848,69 @@
       }
     },
     "/api/v1/databases/{id}/backups": {
+      "delete": {
+        "operationId": "delete-database-backup",
+        "parameters": [
+          {
+            "description": "Name of the database",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Name of the database",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of storage destination",
+            "explode": false,
+            "in": "query",
+            "name": "destination",
+            "required": true,
+            "schema": {
+              "description": "Name of storage destination",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path of backup file in destination",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "Path of backup file in destination",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteBackupOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a backup file from a storage destination",
+        "tags": [
+          "Databases"
+        ]
+      },
       "get": {
         "operationId": "list-database-backups",
         "parameters": [
@@ -841,6 +1016,49 @@
         ]
       }
     },
+    "/api/v1/databases/{id}/test": {
+      "post": {
+        "operationId": "test-database-connection",
+        "parameters": [
+          {
+            "description": "Name of the database",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Name of the database",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResultOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test connectivity to a configured database",
+        "tags": [
+          "Databases"
+        ]
+      }
+    },
     "/api/v1/destinations": {
       "get": {
         "operationId": "list-destinations",
@@ -873,6 +1091,49 @@
           }
         },
         "summary": "List configured backup destinations",
+        "tags": [
+          "Destinations"
+        ]
+      }
+    },
+    "/api/v1/destinations/{name}/test": {
+      "post": {
+        "operationId": "test-destination",
+        "parameters": [
+          {
+            "description": "Name of the storage destination",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Name of the storage destination",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResultOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Verify reachability of a storage destination",
         "tags": [
           "Destinations"
         ]
@@ -913,6 +1174,16 @@
             "name": "database",
             "schema": {
               "description": "Filter by database name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by run status (success, failed, running)",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Filter by run status (success, failed, running)",
               "type": "string"
             }
           }
@@ -1028,6 +1299,86 @@
         "summary": "Get run execution output logs",
         "tags": [
           "History"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "list-notifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationInfo"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List configured notification channels (redacted)",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{name}/test": {
+      "post": {
+        "operationId": "test-notification",
+        "parameters": [
+          {
+            "description": "Name of the notification channel",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Name of the notification channel",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResultOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a test notification to a configured channel",
+        "tags": [
+          "Notifications"
         ]
       }
     },

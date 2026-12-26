@@ -92,3 +92,17 @@ func (fs *FilesystemStorage) List(ctx context.Context, dirPath string) ([]FileIt
 func (fs *FilesystemStorage) Delete(ctx context.Context, targetPath string) error {
 	return os.Remove(targetPath)
 }
+
+func (fs *FilesystemStorage) Ping(_ context.Context, targetDir string) error {
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		return fmt.Errorf("directory not accessible (%s): %w", targetDir, err)
+	}
+	f, err := os.CreateTemp(targetDir, ".arkbase-probe-*")
+	if err != nil {
+		return fmt.Errorf("directory not writable (%s): %w", targetDir, err)
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}

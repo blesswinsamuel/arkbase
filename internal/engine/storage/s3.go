@@ -101,3 +101,14 @@ func (s *S3Storage) Delete(ctx context.Context, targetPath string) error {
 	targetPath = strings.TrimPrefix(targetPath, "/")
 	return s.client.RemoveObject(ctx, s.bucket, targetPath, minio.RemoveObjectOptions{})
 }
+
+func (s *S3Storage) Ping(ctx context.Context, _ string) error {
+	exists, err := s.client.BucketExists(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("s3 bucket check failed (%s): %w", s.bucket, err)
+	}
+	if !exists {
+		return fmt.Errorf("s3 bucket %q does not exist", s.bucket)
+	}
+	return nil
+}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -91,33 +92,38 @@ func (s *Store) RecordFinish(ctx context.Context, id, status string, sizeBytes i
 	return err
 }
 
-func (s *Store) GetRecentRuns(ctx context.Context, limit, offset int, dbFilter string) ([]Run, int, error) {
+func (s *Store) GetRecentRuns(ctx context.Context, limit, offset int, dbFilter, statusFilter string) ([]Run, int, error) {
 	if limit <= 0 {
 		limit = 20
 	}
 
-	var countQuery string
-	var query string
-	var args []any
-	var countArgs []any
+	var conditions []string
+	var filterArgs []any
 
 	if dbFilter != "" {
-		countQuery = `SELECT COUNT(*) FROM backup_runs WHERE database_name = ?`
-		query = `SELECT id, database_name, engine, status, started_at, completed_at, duration_ms, size_bytes, destinations, error_message FROM backup_runs WHERE database_name = ? ORDER BY started_at DESC LIMIT ? OFFSET ?`
-		countArgs = append(countArgs, dbFilter)
-		args = append(args, dbFilter, limit, offset)
-	} else {
-		countQuery = `SELECT COUNT(*) FROM backup_runs`
-		query = `SELECT id, database_name, engine, status, started_at, completed_at, duration_ms, size_bytes, destinations, error_message FROM backup_runs ORDER BY started_at DESC LIMIT ? OFFSET ?`
-		args = append(args, limit, offset)
+		conditions = append(conditions, "database_name = ?")
+		filterArgs = append(filterArgs, dbFilter)
+	}
+	if statusFilter != "" {
+		conditions = append(conditions, "status = ?")
+		filterArgs = append(filterArgs, statusFilter)
 	}
 
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = " WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	countQuery := `SELECT COUNT(*) FROM backup_runs` + whereClause
+	query := `SELECT id, database_name, engine, status, started_at, completed_at, duration_ms, size_bytes, destinations, error_message FROM backup_runs` + whereClause + ` ORDER BY started_at DESC LIMIT ? OFFSET ?`
+
 	var total int
-	if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, countQuery, filterArgs...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	queryArgs := append(append([]any{}, filterArgs...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -137,6 +143,10 @@ func (s *Store) GetRecentRuns(ctx context.Context, limit, offset int, dbFilter s
 		}
 		_ = json.Unmarshal([]byte(destsStr), &r.Destinations)
 		runs = append(runs, r)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
 	}
 
 	return runs, total, nil
@@ -163,11 +173,18 @@ func (s *Store) GetLastRunByStatus(ctx context.Context, dbName, status string) (
 	return &r, nil
 }
 
-// MarkStaleRunsFailed marks any runs still in 'running' state for the given database as failed.
-// It recovers rows orphaned by a process restart or by a silently failed RecordFinish,
-// so the execution history never shows a finished run as still running.
+// MarkStaleRunsFailed marks any runs still in 'running' state as failed.
+// When dbName is empty, it recovers orphaned rows across all databases
+// (including databases removed from config).
 func (s *Store) MarkStaleRunsFailed(ctx context.Context, dbName string) (int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, started_at FROM backup_runs WHERE status = 'running' AND database_name = ?`, dbName)
+	query := `SELECT id, started_at FROM backup_runs WHERE status = 'running'`
+	var args []any
+	if dbName != "" {
+		query += ` AND database_name = ?`
+		args = append(args, dbName)
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("select stale runs: %w", err)
 	}

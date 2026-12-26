@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -139,7 +141,7 @@ func LoadConfig(filePath string) (*Config, error) {
 		if db.Engine == "" {
 			db.Engine = "postgres"
 		}
-		if db.Port == 0 && db.Engine == "postgres" {
+		if db.Port == 0 && db.Engine == "postgres" && db.URI == "" {
 			db.Port = 5432
 		}
 		if db.Timeout == 0 {
@@ -148,5 +150,34 @@ func LoadConfig(filePath string) (*Config, error) {
 		cfg.Databases[name] = db
 	}
 
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+
 	return &cfg, nil
+}
+
+// DisplayTarget returns a sanitized host, port, and database name suitable for
+// display in API responses and the UI without exposing connection credentials.
+func (d DatabaseConfig) DisplayTarget() (host string, port int, database string) {
+	if d.URI == "" {
+		return d.Host, d.Port, d.Database
+	}
+	u, err := url.Parse(d.URI)
+	if err != nil {
+		return d.Host, d.Port, d.Database
+	}
+	host = u.Hostname()
+	if p := u.Port(); p != "" {
+		if parsed, err := strconv.Atoi(p); err == nil {
+			port = parsed
+		}
+	} else if d.Engine == "postgres" || d.Engine == "postgresql" {
+		port = 5432
+	}
+	database = u.Path
+	if len(database) > 0 && database[0] == '/' {
+		database = database[1:]
+	}
+	return host, port, database
 }

@@ -20,6 +20,7 @@ type StorageTarget interface {
 	Open(ctx context.Context, relPath string) (io.ReadCloser, error)
 	List(ctx context.Context, prefix string) ([]FileItem, error)
 	Delete(ctx context.Context, relPath string) error
+	Ping(ctx context.Context, targetDir string) error
 	Type() string
 }
 

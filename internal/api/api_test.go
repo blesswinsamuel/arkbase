@@ -167,4 +167,45 @@ func TestAPI(t *testing.T) {
 	if logsResp.Logs != "backup dump output logs here" {
 		t.Errorf("expected logs 'backup dump output logs here', got %q", logsResp.Logs)
 	}
+
+	// 8. Test history status filter
+	reqHistFailed := httptest.NewRequest(http.MethodGet, "/api/v1/history?status=failed", nil)
+	recHistFailed := httptest.NewRecorder()
+	r.ServeHTTP(recHistFailed, reqHistFailed)
+	if recHistFailed.Code != http.StatusOK {
+		t.Fatalf("expected 200 for filtered history, got %d", recHistFailed.Code)
+	}
+	var filteredResp struct {
+		Runs  []db.Run `json:"runs"`
+		Total int      `json:"total"`
+	}
+	if err := json.Unmarshal(recHistFailed.Body.Bytes(), &filteredResp); err != nil {
+		t.Fatalf("failed to unmarshal filtered history: %v", err)
+	}
+	if filteredResp.Total != 0 || len(filteredResp.Runs) != 0 {
+		t.Errorf("expected 0 failed runs, got total=%d len=%d", filteredResp.Total, len(filteredResp.Runs))
+	}
+
+	// 9. Test GET /api/v1/notifications returns empty array (not null)
+	reqNotif := httptest.NewRequest(http.MethodGet, "/api/v1/notifications", nil)
+	recNotif := httptest.NewRecorder()
+	r.ServeHTTP(recNotif, reqNotif)
+	if recNotif.Code != http.StatusOK {
+		t.Fatalf("expected 200 for notifications, got %d", recNotif.Code)
+	}
+	var notifs []any
+	if err := json.Unmarshal(recNotif.Body.Bytes(), &notifs); err != nil {
+		t.Fatalf("failed to unmarshal notifications: %v", err)
+	}
+	if len(notifs) != 0 {
+		t.Errorf("expected 0 notifications, got %d", len(notifs))
+	}
+
+	// 10. Test download rejects paths outside destination directory
+	reqBadDL := httptest.NewRequest(http.MethodGet, "/api/v1/databases/testdb/backups/download?destination=local&path=/etc/passwd", nil)
+	recBadDL := httptest.NewRecorder()
+	r.ServeHTTP(recBadDL, reqBadDL)
+	if recBadDL.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for path traversal download, got %d", recBadDL.Code)
+	}
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/blesswinsamuel/arkbase/internal/config"
-	"github.com/go-co-op/gocron/v2"
 	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog/log"
 )
@@ -15,22 +14,19 @@ import (
 type Scheduler struct {
 	cfg     *config.Config
 	runner  *Runner
-	cron    gocron.Scheduler
+	cron    *cron.Cron
 	jobsMu  sync.RWMutex
-	jobMap  map[string]gocron.Job
+	entryID map[string]cron.EntryID
 }
 
 func NewScheduler(cfg *config.Config, runner *Runner) (*Scheduler, error) {
-	s, err := gocron.NewScheduler()
-	if err != nil {
-		return nil, fmt.Errorf("init gocron scheduler: %w", err)
-	}
+	c := cron.New()
 
 	sched := &Scheduler{
-		cfg:    cfg,
-		runner: runner,
-		cron:   s,
-		jobMap: make(map[string]gocron.Job),
+		cfg:     cfg,
+		runner:  runner,
+		cron:    c,
+		entryID: make(map[string]cron.EntryID),
 	}
 
 	for dbName, dbCfg := range cfg.Databases {
@@ -39,43 +35,32 @@ func NewScheduler(cfg *config.Config, runner *Runner) (*Scheduler, error) {
 		}
 
 		name := dbName
-		job, err := s.NewJob(
-			gocron.CronJob(dbCfg.Schedule, false),
-			gocron.NewTask(func() {
-				log.Info().Str("database", name).Msg("scheduled backup job triggered")
-				_, runErr := runner.RunBackup(context.Background(), name)
-				if runErr != nil {
-					log.Error().Err(runErr).Str("database", name).Msg("scheduled backup job failed")
-				}
-			}),
-			gocron.WithName(name),
-		)
+		id, err := c.AddFunc(dbCfg.Schedule, func() {
+			log.Info().Str("database", name).Msg("scheduled backup job triggered")
+			if _, runErr := runner.RunBackup(context.Background(), name); runErr != nil {
+				log.Error().Err(runErr).Str("database", name).Msg("scheduled backup job failed")
+			}
+		})
 		if err != nil {
 			log.Error().Err(err).Str("database", name).Str("schedule", dbCfg.Schedule).Msg("failed to register cron job")
 			continue
 		}
 
-		sched.jobMap[name] = job
+		sched.entryID[name] = id
 		log.Info().Str("database", name).Str("schedule", dbCfg.Schedule).Msg("registered backup schedule")
 	}
 
 	if cfg.Server.HistoryRetentionDays > 0 {
-		// Run initial prune on startup
 		go func() {
 			_, _ = runner.PruneHistory(context.Background())
 		}()
 
-		// Schedule daily prune at midnight
-		_, err := s.NewJob(
-			gocron.CronJob("0 0 * * *", false),
-			gocron.NewTask(func() {
-				log.Info().Msg("daily history retention cleanup triggered")
-				if _, err := runner.PruneHistory(context.Background()); err != nil {
-					log.Error().Err(err).Msg("history retention cleanup failed")
-				}
-			}),
-			gocron.WithName("__history_retention__"),
-		)
+		_, err := c.AddFunc("0 0 * * *", func() {
+			log.Info().Msg("daily history retention cleanup triggered")
+			if _, err := runner.PruneHistory(context.Background()); err != nil {
+				log.Error().Err(err).Msg("history retention cleanup failed")
+			}
+		})
 		if err != nil {
 			log.Error().Err(err).Msg("failed to register history retention cron job")
 		} else {
@@ -115,22 +100,22 @@ func (s *Scheduler) Start() {
 	s.cron.Start()
 }
 
-func (s *Scheduler) Stop() error {
-	return s.cron.Shutdown()
+func (s *Scheduler) Stop() context.Context {
+	return s.cron.Stop()
 }
 
 func (s *Scheduler) NextRun(dbName string) *time.Time {
 	s.jobsMu.RLock()
-	defer s.jobsMu.RUnlock()
-
-	job, ok := s.jobMap[dbName]
+	id, ok := s.entryID[dbName]
+	s.jobsMu.RUnlock()
 	if !ok {
 		return nil
 	}
 
-	next, err := job.NextRun()
-	if err != nil {
+	entry := s.cron.Entry(id)
+	if !entry.Valid() || entry.Next.IsZero() {
 		return nil
 	}
+	next := entry.Next
 	return &next
 }

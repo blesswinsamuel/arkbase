@@ -1,6 +1,7 @@
 package retention
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -69,7 +70,7 @@ func EvaluateRetention(policy *config.RetentionPolicy, items []storage.FileItem,
 		// Weekly retention
 		if policy.Weekly > 0 && age <= time.Duration(policy.Weekly)*7*24*time.Hour {
 			year, week := item.ModTime.ISOWeek()
-			weekKey := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Format("2006") + "-" + string(rune(week))
+			weekKey := fmt.Sprintf("%04d-W%02d", year, week)
 			if !seenWeekly[weekKey] {
 				seenWeekly[weekKey] = true
 				keepSet[item.Path] = true

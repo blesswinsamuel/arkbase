@@ -50,6 +50,10 @@ func (f *fakeTarget) Delete(_ context.Context, relPath string) error {
 	return nil
 }
 
+func (f *fakeTarget) Ping(context.Context, string) error {
+	return nil
+}
+
 func (f *fakeTarget) Type() string { return "fake" }
 
 func newTestRunner(t *testing.T, retention *config.RetentionPolicy, local, s3 storage.StorageTarget) *Runner {
@@ -71,6 +75,42 @@ func newTestRunner(t *testing.T, retention *config.RetentionPolicy, local, s3 st
 	}
 }
 
+func TestPruneDoesNotTouchSiblingDestinationFiles(t *testing.T) {
+	ctx := context.Background()
+	sharedDir := t.TempDir()
+
+	plain := &fakeTarget{
+		items: []storage.FileItem{
+			{Path: filepath.Join(sharedDir, "db-20261101-010000.sql.gz"), Size: 10, ModTime: time.Now().UTC().Add(-48 * time.Hour)},
+			{Path: filepath.Join(sharedDir, "db-20261101-010000.sql.gz.enc"), Size: 10, ModTime: time.Now().UTC().Add(-72 * time.Hour)},
+			{Path: filepath.Join(sharedDir, "db-20261102-010000.sql.gz"), Size: 10, ModTime: time.Now().UTC().Add(-24 * time.Hour)},
+		},
+	}
+	enc := &fakeTarget{}
+
+	cfg := &config.Config{
+		Destinations: map[string]config.DestinationConfig{
+			"plain": {Type: config.DestinationTypeFilesystem, Path: filepath.Join(sharedDir, "{{ .Database }}-{{ .Timestamp }}.sql.gz"), Retention: &config.RetentionPolicy{KeepLast: 1}},
+			"enc":   {Type: config.DestinationTypeFilesystem, Path: filepath.Join(sharedDir, "{{ .Database }}-{{ .Timestamp }}.sql.gz.enc"), Retention: &config.RetentionPolicy{KeepLast: 1}},
+		},
+		Databases: map[string]config.DatabaseConfig{
+			"db": {Engine: "postgres", Destinations: []string{"plain"}},
+		},
+	}
+
+	r := &Runner{
+		cfg:          cfg,
+		destinations: map[string]storage.StorageTarget{"plain": plain, "enc": enc},
+	}
+
+	targetPath := filepath.Join(sharedDir, "db-20261103-010000.sql.gz")
+	r.pruneDestination(ctx, "plain", cfg.Destinations["plain"], plain, "db", "postgres", targetPath, &bytes.Buffer{})
+
+	if len(plain.deleted) != 1 || filepath.Base(plain.deleted[0]) != "db-20261101-010000.sql.gz" {
+		t.Fatalf("expected only old plain backup to be pruned, got %v", plain.deleted)
+	}
+}
+
 func stagedDump(t *testing.T) string {
 	t.Helper()
 
@@ -87,8 +127,8 @@ func oldBackup(name string) storage.FileItem {
 
 func TestDeliverDumpUploadsToEveryDestinationAndPrunes(t *testing.T) {
 	ctx := context.Background()
-	local := &fakeTarget{items: []storage.FileItem{oldBackup("db-old-local.sql.gz")}}
-	s3 := &fakeTarget{items: []storage.FileItem{oldBackup("db-old-s3.sql.gz.enc")}}
+	local := &fakeTarget{items: []storage.FileItem{oldBackup("db-20261001-010000.sql.gz")}}
+	s3 := &fakeTarget{items: []storage.FileItem{oldBackup("db-20261001-010000.sql.gz.enc")}}
 	r := newTestRunner(t, &config.RetentionPolicy{KeepLast: 1}, local, s3)
 
 	succeeded, failures := r.deliverDump(ctx, "db", r.cfg.Databases["db"], "run1", "20261114-020000", stagedDump(t), 8, t.TempDir(), &bytes.Buffer{})
@@ -117,8 +157,8 @@ func TestDeliverDumpPrunesEvenWhenUploadFails(t *testing.T) {
 	local := &fakeTarget{}
 	s3 := &fakeTarget{
 		items: []storage.FileItem{
-			oldBackup("db-older.s3.sql.gz.enc"),
-			{Path: "backups/db/db-old.s3.sql.gz.enc", Size: 10, ModTime: time.Now().UTC().Add(-20 * 24 * time.Hour)},
+			oldBackup("db-20261001-010000.sql.gz.enc"),
+			{Path: "backups/db/db-20261020-010000.sql.gz.enc", Size: 10, ModTime: time.Now().UTC().Add(-20 * 24 * time.Hour)},
 		},
 		saveErr: errors.New("storage cap exceeded"),
 	}
@@ -132,7 +172,7 @@ func TestDeliverDumpPrunesEvenWhenUploadFails(t *testing.T) {
 	if len(failures) != 1 || !strings.Contains(failures[0], "storage cap exceeded") {
 		t.Fatalf("expected the s3 failure to be reported, got %v", failures)
 	}
-	if len(s3.deleted) != 1 || s3.deleted[0] != "backups/db/db-older.s3.sql.gz.enc" {
+	if len(s3.deleted) != 1 || s3.deleted[0] != "backups/db/db-20261001-010000.sql.gz.enc" {
 		t.Fatalf("expected the failed destination to still be pruned, got %v", s3.deleted)
 	}
 }

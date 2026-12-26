@@ -26,8 +26,6 @@ type EventPayload struct {
 }
 
 func DispatchNotifications(ctx context.Context, notifications []config.NotificationConfig, payload EventPayload) {
-	client := &http.Client{Timeout: 10 * time.Second}
-
 	for _, n := range notifications {
 		if len(n.OnEvents) > 0 && !slices.Contains(n.OnEvents, payload.Event) {
 			continue
@@ -37,24 +35,27 @@ func DispatchNotifications(ctx context.Context, notifications []config.Notificat
 			notifyCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			var err error
-			switch cfg.Type {
-			case "webhook":
-				err = sendWebhook(notifyCtx, client, cfg, payload)
-			case "discord":
-				err = sendDiscord(notifyCtx, client, cfg, payload)
-			case "telegram":
-				err = sendTelegram(notifyCtx, client, cfg, payload)
-			default:
-				log.Warn().Str("type", cfg.Type).Msg("unknown notification type")
-			}
-
-			if err != nil {
+			if err := SendOne(notifyCtx, cfg, payload); err != nil {
 				log.Error().Err(err).Str("name", cfg.Name).Str("type", cfg.Type).Msg("failed to send notification")
 			} else {
 				log.Info().Str("name", cfg.Name).Str("type", cfg.Type).Str("event", payload.Event).Msg("notification sent")
 			}
 		}(n)
+	}
+}
+
+// SendOne sends a single notification synchronously and returns any delivery error.
+func SendOne(ctx context.Context, cfg config.NotificationConfig, payload EventPayload) error {
+	client := &http.Client{Timeout: 10 * time.Second}
+	switch cfg.Type {
+	case "webhook":
+		return sendWebhook(ctx, client, cfg, payload)
+	case "discord":
+		return sendDiscord(ctx, client, cfg, payload)
+	case "telegram":
+		return sendTelegram(ctx, client, cfg, payload)
+	default:
+		return fmt.Errorf("unknown notification type: %s", cfg.Type)
 	}
 }
 

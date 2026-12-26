@@ -92,3 +92,40 @@ notifications:
 		t.Errorf("expected default timeout 30m, got %v", db.Timeout)
 	}
 }
+
+func TestConfigValidate(t *testing.T) {
+	cfg := &config.Config{
+		Server: config.ServerConfig{Port: 8080},
+		Destinations: map[string]config.DestinationConfig{
+			"s3_bad": {
+				Type:       config.DestinationTypeS3,
+				Path:       "backups/{{ .Database }}.sql.gz",
+				Encryption: &config.EncryptionConfig{Enabled: true},
+			},
+		},
+		Databases: map[string]config.DatabaseConfig{
+			"bad_db": {
+				Engine:       "postgres",
+				Database:     "app",
+				Schedule:     "not-a-cron",
+				Destinations: []string{"missing_dest"},
+			},
+		},
+	}
+
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected validation errors, got nil")
+	}
+}
+
+func TestDatabaseDisplayTarget(t *testing.T) {
+	d := config.DatabaseConfig{
+		Engine: "postgres",
+		URI:    "postgres://secret_user:secret_pass@db.internal:5433/analytics?sslmode=require",
+	}
+	host, port, database := d.DisplayTarget()
+	if host != "db.internal" || port != 5433 || database != "analytics" {
+		t.Fatalf("unexpected display target: %s:%d/%s", host, port, database)
+	}
+}

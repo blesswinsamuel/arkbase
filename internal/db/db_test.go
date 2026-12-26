@@ -60,7 +60,7 @@ func TestStore(t *testing.T) {
 	}
 
 	// Verify GetRecentRuns does NOT return heavy logs
-	recentRuns, total, err := store.GetRecentRuns(ctx, 10, 0, "")
+	recentRuns, total, err := store.GetRecentRuns(ctx, 10, 0, "", "")
 	if err != nil {
 		t.Fatalf("failed to get recent runs: %v", err)
 	}
@@ -69,6 +69,22 @@ func TestStore(t *testing.T) {
 	}
 	if recentRuns[0].Logs != "" {
 		t.Errorf("expected GetRecentRuns to omit logs, got %q", recentRuns[0].Logs)
+	}
+
+	// Verify status filter works
+	failedRuns, failedTotal, err := store.GetRecentRuns(ctx, 10, 0, "", "failed")
+	if err != nil {
+		t.Fatalf("failed to filter by status: %v", err)
+	}
+	if failedTotal != 0 || len(failedRuns) != 0 {
+		t.Errorf("expected 0 failed runs, got total=%d len=%d", failedTotal, len(failedRuns))
+	}
+	successRuns, successTotal, err := store.GetRecentRuns(ctx, 10, 0, "", "success")
+	if err != nil {
+		t.Fatalf("failed to filter by status: %v", err)
+	}
+	if successTotal != 1 || len(successRuns) != 1 {
+		t.Errorf("expected 1 success run, got total=%d len=%d", successTotal, len(successRuns))
 	}
 
 	// Verify GetRunLogs fetches logs
@@ -164,5 +180,14 @@ func TestMarkStaleRunsFailed(t *testing.T) {
 	}
 	if marked != 0 {
 		t.Errorf("expected 0 marked on re-sweep, got %d", marked)
+	}
+
+	// Empty dbName sweeps all remaining databases (including removed ones)
+	marked, err = store.MarkStaleRunsFailed(ctx, "")
+	if err != nil {
+		t.Fatalf("failed to sweep all stale runs: %v", err)
+	}
+	if marked != 1 {
+		t.Errorf("expected 1 marked on global sweep, got %d", marked)
 	}
 }

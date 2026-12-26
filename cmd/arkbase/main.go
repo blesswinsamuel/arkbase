@@ -39,17 +39,35 @@ func main() {
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Start the arkbase backup scheduler and web dashboard",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			return runDaemon(configFile)
 		},
 	}
 	runCmd.Flags().StringVarP(&configFile, "config", "c", "config.yaml", "Path to config file")
 
+	validateCmd := &cobra.Command{
+		Use:   "validate",
+		Short: "Validate a configuration file and exit",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			cfg, err := config.LoadConfig(configFile)
+			if err != nil {
+				return fmt.Errorf("config validation failed: %w", err)
+			}
+			log.Info().
+				Int("databases", len(cfg.Databases)).
+				Int("destinations", len(cfg.Destinations)).
+				Int("notifications", len(cfg.Notifications)).
+				Msg("configuration is valid")
+			return nil
+		},
+	}
+	validateCmd.Flags().StringVarP(&configFile, "config", "c", "config.yaml", "Path to config file")
+
 	backupCmd := &cobra.Command{
 		Use:   "backup [database]",
 		Short: "Execute an immediate backup for a specific database",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			return runOneOffBackup(configFile, args[0])
 		},
 	}
@@ -61,7 +79,7 @@ func main() {
 		Use:   "restore [database]",
 		Short: "Restore a database from a backup file in a storage destination",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			return runRestore(configFile, args[0], destName, backupFile)
 		},
 	}
@@ -75,15 +93,14 @@ func main() {
 	exportOpenAPICmd := &cobra.Command{
 		Use:   "export-openapi",
 		Short: "Export OpenAPI 3.1 schema JSON to a file",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			return exportOpenAPI(openAPIOutputFile)
 		},
 	}
 	exportOpenAPICmd.Flags().StringVarP(&openAPIOutputFile, "out", "o", "openapi.json", "Output file path")
 
-	rootCmd.AddCommand(runCmd, backupCmd, restoreCmd, exportOpenAPICmd)
+	rootCmd.AddCommand(runCmd, validateCmd, backupCmd, restoreCmd, exportOpenAPICmd)
 
-	// Default to "run" if no subcommand provided
 	if len(os.Args) == 1 {
 		rootCmd.SetArgs([]string{"run"})
 	}
@@ -110,11 +127,8 @@ func runDaemon(configPath string) error {
 		return fmt.Errorf("init runner: %w", err)
 	}
 
-	// Recover runs orphaned by a previous process (restart mid-backup or a
-	// failed status update) so the history does not show them as still running.
+	runner.CleanupTempDir()
 	runner.RecoverStaleRuns(context.Background())
-	// Then seed the gauges that describe configuration and run history: they
-	// start empty on every restart, and an unset gauge silences its alert.
 	runner.InitMetrics(context.Background())
 
 	scheduler, err := engine.NewScheduler(cfg, runner)
@@ -123,9 +137,6 @@ func runDaemon(configPath string) error {
 	}
 
 	scheduler.Start()
-	defer func() {
-		_ = scheduler.Stop()
-	}()
 
 	srv := api.NewServer(cfg, store, runner, scheduler, Version)
 
@@ -134,15 +145,9 @@ func runDaemon(configPath string) error {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
-
-	// Apply Basic Auth if enabled
 	r.Use(auth.Middleware(cfg.Server.Auth))
 
-	// Mount Huma API routes
 	srv.SetupRouter(r)
-
-	// Mount SPA frontend static file server (for any unmatched routes)
 	r.NotFound(arkbase.SPAHandler().ServeHTTP)
 
 	httpServer := &http.Server{
@@ -163,10 +168,17 @@ func runDaemon(configPath string) error {
 	<-shutdownChan
 	log.Info().Msg("shutting down gracefully...")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	schedCtx := scheduler.Stop()
+	<-schedCtx.Done()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	return httpServer.Shutdown(shutdownCtx)
+	httpErr := httpServer.Shutdown(shutdownCtx)
+	if err := runner.Wait(shutdownCtx); err != nil {
+		log.Warn().Err(err).Msg("timed out waiting for active backup/restore jobs")
+	}
+	return httpErr
 }
 
 func runOneOffBackup(configPath, dbName string) error {
@@ -213,8 +225,7 @@ func runRestore(configPath, dbName, destName, backupFile string) error {
 	}
 
 	log.Info().Str("database", dbName).Str("destination", destName).Str("file", backupFile).Msg("starting restore...")
-	err = runner.RestoreBackup(context.Background(), dbName, destName, backupFile, os.Stdout)
-	if err != nil {
+	if err := runner.RestoreBackup(context.Background(), dbName, destName, backupFile, os.Stdout); err != nil {
 		return fmt.Errorf("restore failed: %w", err)
 	}
 
@@ -223,12 +234,29 @@ func runRestore(configPath, dbName, destName, backupFile string) error {
 }
 
 func exportOpenAPI(outFile string) error {
-	cfg := &config.Config{}
-	store, _ := db.Open(os.TempDir())
-	runner, _ := engine.NewRunner(cfg, store)
-	scheduler, _ := engine.NewScheduler(cfg, runner)
-	srv := api.NewServer(cfg, store, runner, scheduler, Version)
+	tmpDir, err := os.MkdirTemp("", "arkbase-openapi-*")
+	if err != nil {
+		return fmt.Errorf("create temp dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
 
+	cfg := &config.Config{Server: config.ServerConfig{DataDir: tmpDir}}
+	store, err := db.Open(tmpDir)
+	if err != nil {
+		return fmt.Errorf("init temp db: %w", err)
+	}
+	defer store.Close()
+
+	runner, err := engine.NewRunner(cfg, store)
+	if err != nil {
+		return fmt.Errorf("init runner: %w", err)
+	}
+	scheduler, err := engine.NewScheduler(cfg, runner)
+	if err != nil {
+		return fmt.Errorf("init scheduler: %w", err)
+	}
+
+	srv := api.NewServer(cfg, store, runner, scheduler, Version)
 	r := chi.NewRouter()
 	humaAPI := srv.SetupRouter(r)
 

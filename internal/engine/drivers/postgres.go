@@ -20,9 +20,8 @@ func (p *PostgresDriver) Engine() string {
 	return "postgres"
 }
 
-func (p *PostgresDriver) Dump(ctx context.Context, dbCfg config.DatabaseConfig, w io.Writer, logWriter io.Writer) error {
+func buildConnArgsAndEnv(dbCfg config.DatabaseConfig) ([]string, []string) {
 	var args []string
-
 	if dbCfg.URI != "" {
 		args = append(args, "--dbname", dbCfg.URI)
 	} else {
@@ -40,18 +39,62 @@ func (p *PostgresDriver) Dump(ctx context.Context, dbCfg config.DatabaseConfig, 
 		}
 	}
 
+	env := os.Environ()
+	if dbCfg.Password != "" {
+		env = append(env, "PGPASSWORD="+dbCfg.Password)
+	}
+	if dbCfg.SSLMode != "" {
+		env = append(env, "PGSSLMODE="+dbCfg.SSLMode)
+	}
+	return args, env
+}
+
+func (p *PostgresDriver) Ping(ctx context.Context, dbCfg config.DatabaseConfig) error {
+	var args []string
+	if dbCfg.URI != "" {
+		args = append(args, "-d", dbCfg.URI)
+	} else {
+		if dbCfg.Host != "" {
+			args = append(args, "-h", dbCfg.Host)
+		}
+		if dbCfg.Port != 0 {
+			args = append(args, "-p", strconv.Itoa(dbCfg.Port))
+		}
+		if dbCfg.Username != "" {
+			args = append(args, "-U", dbCfg.Username)
+		}
+		if dbCfg.Database != "" {
+			args = append(args, "-d", dbCfg.Database)
+		}
+	}
+
+	_, env := buildConnArgsAndEnv(dbCfg)
+
+	cmd := exec.CommandContext(ctx, "pg_isready", args...)
+	cmd.Env = env
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(out.String())
+		if msg != "" {
+			return fmt.Errorf("pg_isready failed: %s", msg)
+		}
+		return fmt.Errorf("pg_isready failed: %w", err)
+	}
+	return nil
+}
+
+func (p *PostgresDriver) Dump(ctx context.Context, dbCfg config.DatabaseConfig, w io.Writer, logWriter io.Writer) error {
+	args, env := buildConnArgsAndEnv(dbCfg)
+
 	// Standard clean flags for logical backups
 	args = append(args, "--clean", "--if-exists", "--no-owner", "--no-privileges")
 	args = append(args, dbCfg.Options...)
 
 	cmd := exec.CommandContext(ctx, "pg_dump", args...)
-	cmd.Env = os.Environ()
-	if dbCfg.Password != "" {
-		cmd.Env = append(cmd.Env, "PGPASSWORD="+dbCfg.Password)
-	}
-	if dbCfg.SSLMode != "" {
-		cmd.Env = append(cmd.Env, "PGSSLMODE="+dbCfg.SSLMode)
-	}
+	cmd.Env = env
 
 	var stderrBuf bytes.Buffer
 	var errWriter io.Writer = &stderrBuf
@@ -69,14 +112,17 @@ func (p *PostgresDriver) Dump(ctx context.Context, dbCfg config.DatabaseConfig, 
 		return fmt.Errorf("pg_dump start: %w", err)
 	}
 
-	// Gzip compress stream
 	gw := gzip.NewWriter(w)
-	if _, err := io.Copy(gw, stdout); err != nil {
-		_ = gw.Close()
-		return fmt.Errorf("compress dump stream: %w", err)
+	_, copyErr := io.Copy(gw, stdout)
+	closeErr := gw.Close()
+	if copyErr != nil {
+		_ = stdout.Close()
+		_ = cmd.Wait()
+		return fmt.Errorf("compress dump stream: %w", copyErr)
 	}
-	if err := gw.Close(); err != nil {
-		return fmt.Errorf("close gzip writer: %w", err)
+	if closeErr != nil {
+		_ = cmd.Wait()
+		return fmt.Errorf("close gzip writer: %w", closeErr)
 	}
 
 	if err := cmd.Wait(); err != nil {
@@ -90,26 +136,10 @@ func (p *PostgresDriver) Dump(ctx context.Context, dbCfg config.DatabaseConfig, 
 }
 
 func (p *PostgresDriver) Restore(ctx context.Context, dbCfg config.DatabaseConfig, r io.Reader, logWriter io.Writer) error {
-	var args []string
+	args, env := buildConnArgsAndEnv(dbCfg)
+	// Fail immediately on the first SQL error instead of reporting silent success.
+	args = append(args, "-v", "ON_ERROR_STOP=1")
 
-	if dbCfg.URI != "" {
-		args = append(args, "--dbname", dbCfg.URI)
-	} else {
-		if dbCfg.Host != "" {
-			args = append(args, "-h", dbCfg.Host)
-		}
-		if dbCfg.Port != 0 {
-			args = append(args, "-p", strconv.Itoa(dbCfg.Port))
-		}
-		if dbCfg.Username != "" {
-			args = append(args, "-U", dbCfg.Username)
-		}
-		if dbCfg.Database != "" {
-			args = append(args, "-d", dbCfg.Database)
-		}
-	}
-
-	// Decompress stream
 	gr, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("open gzip reader: %w", err)
@@ -117,13 +147,7 @@ func (p *PostgresDriver) Restore(ctx context.Context, dbCfg config.DatabaseConfi
 	defer gr.Close()
 
 	cmd := exec.CommandContext(ctx, "psql", args...)
-	cmd.Env = os.Environ()
-	if dbCfg.Password != "" {
-		cmd.Env = append(cmd.Env, "PGPASSWORD="+dbCfg.Password)
-	}
-	if dbCfg.SSLMode != "" {
-		cmd.Env = append(cmd.Env, "PGSSLMODE="+dbCfg.SSLMode)
-	}
+	cmd.Env = env
 
 	var stderrBuf bytes.Buffer
 	var errWriter io.Writer = &stderrBuf
