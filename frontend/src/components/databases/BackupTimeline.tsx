@@ -30,8 +30,8 @@ export function BackupTimeline({ runs, onSelectRun }: BackupTimelineProps) {
       : 0;
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
+    <Card className="gap-3">
+      <CardHeader>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Activity className="size-4 text-primary shrink-0" />

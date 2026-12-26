@@ -84,7 +84,7 @@ export function DestinationsPage() {
 
               return (
                 <Card key={dest.name} className="flex flex-col">
-                  <CardHeader className="pb-3">
+                  <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <CardTitle className="flex items-center gap-2 text-sm font-semibold">
@@ -221,7 +221,7 @@ export function DestinationsPage() {
               const testing = testNotif.isPending && testNotif.variables === n.name;
               return (
                 <Card key={n.name}>
-                  <CardContent className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <Bell className="size-4 text-primary shrink-0" />

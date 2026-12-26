@@ -114,43 +114,45 @@ export function HistoryPage() {
         )}
       </div>
 
-      <Card>
-        <CardContent className="pt-4">
+      <Card className="py-0 gap-0">
+        <CardContent className="px-0">
           {isLoading ? (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 p-4">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-11 w-full" />
               ))}
             </div>
           ) : runs.length === 0 ? (
-            <EmptyState
-              icon={Clock}
-              title="No matching backup runs"
-              description="Try clearing your filters or run a backup to see execution history."
-            />
+            <div className="p-4">
+              <EmptyState
+                icon={Clock}
+                title="No matching backup runs"
+                description="Try clearing your filters or run a backup to see execution history."
+              />
+            </div>
           ) : (
             <>
               {/* Desktop Table */}
               <div className="hidden md:block">
                 <Table>
                   <TableHeader>
-                    <TableRow>
-                      <TableHead>Status</TableHead>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="pl-4">Status</TableHead>
                       <TableHead>Database</TableHead>
                       <TableHead>Started</TableHead>
                       <TableHead>Duration</TableHead>
                       <TableHead>Size</TableHead>
                       <TableHead>Destinations</TableHead>
-                      <TableHead className="text-right">Logs</TableHead>
+                      <TableHead className="pr-4 text-right">Logs</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {runs.map((run) => (
                       <TableRow key={run.id}>
-                        <TableCell>
+                        <TableCell className="py-2.5 pl-4">
                           <StatusBadge status={run.status} />
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-2.5">
                           <Link
                             to={`/databases/${run.database_name}`}
                             className="font-medium text-foreground hover:text-primary hover:underline"
@@ -158,19 +160,19 @@ export function HistoryPage() {
                             {run.database_name}
                           </Link>
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="py-2.5 text-xs">
                           <div>{formatDate(run.started_at)}</div>
                           <div className="text-[11px] text-muted-foreground">
                             {formatTimeAgo(run.started_at)}
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
+                        <TableCell className="py-2.5 font-mono text-xs tabular-nums">
                           {formatDuration(run.duration_ms)}
                         </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
+                        <TableCell className="py-2.5 font-mono text-xs tabular-nums">
                           {formatBytes(run.size_bytes)}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-2.5">
                           <div className="flex flex-wrap gap-1">
                             {run.destinations?.map((dst) => (
                               <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
@@ -179,7 +181,7 @@ export function HistoryPage() {
                             ))}
                           </div>
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="py-2.5 pr-4 text-right">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -197,7 +199,7 @@ export function HistoryPage() {
               </div>
 
               {/* Mobile Cards */}
-              <div className="space-y-2.5 md:hidden">
+              <div className="space-y-2.5 p-3 md:hidden">
                 {runs.map((run) => (
                   <button
                     key={run.id}
@@ -230,13 +232,15 @@ export function HistoryPage() {
                 ))}
               </div>
 
-              <Pagination
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={total}
-                onPageChange={setPage}
-                label="runs"
-              />
+              <div className="px-4 pb-4">
+                <Pagination
+                  page={page}
+                  pageSize={PAGE_SIZE}
+                  total={total}
+                  onPageChange={setPage}
+                  label="runs"
+                />
+              </div>
             </>
           )}
         </CardContent>

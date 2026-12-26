@@ -84,16 +84,16 @@ export function DatabasesPage() {
 
       {/* Operational Summary */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+        <Card size="sm" className="gap-1.5">
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-xs font-medium text-muted-foreground">Databases</CardTitle>
             <Database className="size-3.5 text-muted-foreground" />
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight tabular-nums">
-              {databases.length}
+          <CardContent className="space-y-0.5">
+            <div className="text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+              {databases.length.toLocaleString()}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {runningCount > 0
                 ? `${runningCount} backing up now`
                 : failedCount > 0
@@ -103,85 +103,89 @@ export function DatabasesPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+        <Card size="sm" className="gap-1.5">
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-xs font-medium text-muted-foreground">Success Rate</CardTitle>
             <Activity className="size-3.5 text-muted-foreground" />
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight tabular-nums">
+          <CardContent className="space-y-0.5">
+            <div className="text-2xl font-semibold leading-tight tracking-tight tabular-nums">
               {successRate !== null ? `${successRate}%` : '—'}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {stats?.total_backups ?? 0} recorded runs
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {(stats?.total_backups ?? 0).toLocaleString()} recorded runs
             </p>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+        <Card size="sm" className="gap-1.5">
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-xs font-medium text-muted-foreground">Destinations</CardTitle>
             <HardDrive className="size-3.5 text-muted-foreground" />
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight tabular-nums">
-              {destinations.length}
+          <CardContent className="space-y-0.5">
+            <div className="text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+              {destinations.length.toLocaleString()}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {destinations.filter((d) => d.encrypted).length} encrypted
             </p>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+        <Card size="sm" className="gap-1.5">
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-xs font-medium text-muted-foreground">Last Run</CardTitle>
             <Clock className="size-3.5 text-muted-foreground" />
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight tabular-nums truncate">
+          <CardContent className="space-y-0.5">
+            <div className="text-2xl font-semibold leading-tight tracking-tight tabular-nums truncate">
               {stats?.last_backup_at ? formatTimeAgo(stats.last_backup_at) : 'Never'}
             </div>
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {stats?.failed_count ? `${stats.failed_count} failed total` : 'No failures recorded'}
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {stats?.failed_count
+                ? `${stats.failed_count.toLocaleString()} failed total`
+                : 'No failures recorded'}
             </p>
           </CardContent>
         </Card>
       </div>
 
       {/* Databases List */}
-      <Card>
-        <CardContent className="pt-4">
+      <Card className="py-0 gap-0">
+        <CardContent className="px-0">
           {isLoading ? (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 p-4">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 w-full" />
               ))}
             </div>
           ) : databases.length === 0 ? (
-            <EmptyState
-              icon={Database}
-              title="No databases configured"
-              description="Add a database entry under databases: in your config.yaml and restart arkbase."
-            />
+            <div className="p-4">
+              <EmptyState
+                icon={Database}
+                title="No databases configured"
+                description="Add a database entry under databases: in your config.yaml and restart arkbase."
+              />
+            </div>
           ) : (
             <>
               {/* Desktop Table */}
               <div className="hidden md:block">
                 <Table>
                   <TableHeader>
-                    <TableRow>
-                      <TableHead>Database</TableHead>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="pl-4">Database</TableHead>
                       <TableHead>Schedule</TableHead>
                       <TableHead>Destinations</TableHead>
                       <TableHead>Last Run</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead className="pr-4 text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {databases.map((db) => (
                       <TableRow key={db.name} className="group">
-                        <TableCell>
+                        <TableCell className="py-3 pl-4">
                           <Link
                             to={`/databases/${db.name}`}
                             className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors"
@@ -195,7 +199,7 @@ export function DatabasesPage() {
                             <span className="truncate max-w-[220px]">{targetLabel(db)}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="py-3 text-xs">
                           <div className="font-medium text-foreground">
                             {formatCron(db.schedule)}
                           </div>
@@ -203,7 +207,7 @@ export function DatabasesPage() {
                             {db.next_run_at ? `Next ${formatTimeUntil(db.next_run_at)}` : db.schedule || 'Manual'}
                           </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-3">
                           <div className="flex flex-wrap gap-1">
                             {db.destinations?.map((dst) => (
                               <Badge key={dst} variant="secondary" className="font-mono text-[10px]">
@@ -212,7 +216,7 @@ export function DatabasesPage() {
                             ))}
                           </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-3">
                           {db.last_run ? (
                             <div className="space-y-1">
                               <StatusBadge status={db.is_running ? 'running' : db.last_run.status} />
@@ -229,7 +233,7 @@ export function DatabasesPage() {
                             <span className="text-xs text-muted-foreground">Never</span>
                           )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-3 pr-4">
                           <div className="flex items-center justify-end gap-1.5">
                             <Button
                               variant="ghost"
@@ -274,7 +278,7 @@ export function DatabasesPage() {
               </div>
 
               {/* Mobile Cards */}
-              <div className="space-y-3 md:hidden">
+              <div className="space-y-3 p-3 md:hidden">
                 {databases.map((db) => (
                   <div key={db.name} className="rounded-lg border bg-card p-3.5 space-y-3">
                     <div className="flex items-start justify-between gap-2">

@@ -135,7 +135,7 @@ export function DatabaseDetailPage() {
 
       {/* Compact Metadata Strip */}
       <Card>
-        <CardContent className="pt-4">
+        <CardContent>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 text-xs">
             <div>
               <div className="text-muted-foreground">Schedule</div>

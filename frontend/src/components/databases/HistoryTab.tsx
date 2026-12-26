@@ -31,8 +31,8 @@ export function HistoryTab({ databaseName, onSelectRun }: HistoryTabProps) {
   const total = data?.total || 0;
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
+    <Card className="gap-3">
+      <CardHeader className="border-b">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <CardTitle className="text-sm font-semibold">Execution History</CardTitle>
